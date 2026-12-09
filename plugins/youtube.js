@@ -53,7 +53,6 @@ function searchResultText(query, results, footer) {
   return text + footer;
 }
 
-// uses the id printed in the line; older lists without ids are searched again
 async function listedVideo(repliedText, n) {
   const lines = repliedText.split("\n");
   const at = lines.findIndex((line) => line.startsWith(`*${n}.*`));
@@ -86,8 +85,6 @@ async function listedVideo(repliedText, n) {
   };
 }
 
-// button mode sends no status message (the list is the answer), so results
-// replace the status when there is one and go out as a reply otherwise
 const showResult = (message, status, text) =>
   status ? message.edit(text, message.jid, status.key) : message.sendReply(text);
 
@@ -96,13 +93,11 @@ async function runSearch(message, query, footer, errorLabel, list) {
     const buttons = ui.enabled();
     const searchMsg = buttons ? null : await message.sendReply(Lang.SEARCHING_YT);
     const results = await searchYoutube(query, 10);
-
     if (!results || results.length === 0) {
       return await showResult(message, searchMsg, Lang.NO_RESULTS);
     }
     const text = searchResultText(query, results, footer);
     if (!buttons) return await showResult(message, searchMsg, text);
-
     await message.sendList({
       text,
       header: list.header,
@@ -131,6 +126,7 @@ async function runSearch(message, query, footer, errorLabel, list) {
   }
 }
 
+// ===== SONG - ZANTA STYLE PLAYER =====
 Module(
   {
     pattern: "song ?(.*)",
@@ -145,12 +141,73 @@ Module(
         Lang.NEED_QUERY.format(helpPrefix(), "song faded alan walker")
       );
     }
-    await runSearch(message, query, Lang.SONG_FOOTER, "Song search error:", {
-      header: Lang.SONG_HEADER,
-      body: Lang.SONG_BODY,
-      button: Lang.SHOW_RESULTS,
-      rowCommand: (url) => ui.cmd("play", url),
+    try {
+      const results = await searchYoutube(query, 1);
+      if (!results || results.length === 0) {
+        return await message.sendReply(Lang.NO_RESULTS);
+      }
+      const video = results[0];
+      const url = video.url || watchUrl(video.id);
+      await sendSongPlayer(message, {
+        id: video.id || videoIdOf(url),
+        url,
+        title: video.title,
+        channel: video.channel?.name,
+        duration: video.duration,
+        views: video.views != null ? formatViews(video.views) : "N/A",
+        thumbnail: video.thumbnail,
+      });
+    } catch (error) {
+      console.error("Song player error:", error);
+      await message.sendReply(Lang.SEARCH_FAILED);
+    }
+  }
+);
+
+async function sendSongPlayer(message, video) {
+  let head = `🎵 *SIRIMATH AUDIO PLAYER* 🎵\n\n`;
+  head += `📝 *Title:* ${video.title}\n`;
+  head += `👤 *Author:* ${video.channel || "N/A"}\n`;
+  head += `⏱️ *Duration:* ${video.duration || "N/A"}\n`;
+  head += `👁️ *Views:* ${video.views || "N/A"}\n\n`;
+  head += `🔻 *SELECT CATEGORY BELOW:*\n\n`;
+  head += `© POWERED BY SIRIMATH-MD`;
+  let thumbnail;
+  try {
+    const response = await axios.get(
+      video.thumbnail || `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`,
+      { responseType: "arraybuffer", timeout: 10000 }
+    );
+    thumbnail = Buffer.from(response.data);
+  } catch (e) {}
+  if (ui.enabled()) {
+    return await message.sendButtons({
+      text: head,
+      body: head,
+      footer: "SIRIMATH-MD",
+      image: thumbnail,
+      buttons: [
+        { text: "🎵 AUDIO FILE", id: ui.cmd("play", video.url) },
+        { text: "📁 DOCUMENT FILE", id: ui.cmd("yta", video.url) },
+        { text: "🎤 VOICE MESSAGE", id: ui.cmd("ytvoice", video.url) },
+      ],
     });
+  }
+  if (thumbnail) await message.sendReply(thumbnail, "image", { caption: head + "\n\nReply with:\n1 - Audio\n2 - Document\n3 - Voice\n\n" + video.url });
+  else await message.sendReply(head + "\n\n" + video.url);
+}
+
+Module(
+  {
+    pattern: "ytvoice ?(.*)",
+    desc: "Download song as voice note",
+    usage: ".ytvoice <link>",
+    use: "download",
+  },
+  async (message, match) => {
+    const url = youtubeUrlFrom(match[1] || message.reply_message?.text);
+    if (!url) return await message.sendReply("Link එකක් දෙන්න!");
+    await inChatQueue(message, "ytvoice", () => sendYoutubeAudio(message, url, { asVoice: true, best: true }));
   }
 );
 
@@ -188,19 +245,16 @@ Module(
   },
   async (message, match) => {
     const url = youtubeUrlFrom(match[1] || message.reply_message?.text);
-
     if (!url) {
       return await message.sendReply(
         Lang.NEED_LINK.format(helpPrefix(), "ytv")
       );
     }
-
     try {
       const buttons = ui.enabled();
       const infoMsg = buttons ? null : await message.sendReply(Lang.FETCHING_INFO);
       const info = await getVideoInfo(url);
       assertWithinLimits(info);
-
       const menu = qualityMenuText(info, videoIdOf(url) || info.videoId || "");
       if (!menu || !buttons) {
         return await showResult(message, infoMsg, menu || Lang.NO_FORMATS);
@@ -243,7 +297,6 @@ Module(
   async (message, match) => {
     const quality = match[1]?.match(/(?:^|\s)(\d{3,4}p)\s*$/i)?.[1]?.toLowerCase() || "360p";
     const url = youtubeUrlFrom(match[1] || message.reply_message?.text);
-
     if (!url) {
       return await message.sendReply(
         Lang.NEED_LINK.format(helpPrefix(), "video")
@@ -267,10 +320,8 @@ Module(
         Lang.NEED_SONG.format(helpPrefix(), "yta")
       );
     }
-
     const url = youtubeUrlFrom(input);
     if (url) return await sendYoutubeAudio(message, url, { asDocument: true, best: true });
-
     let searchMsg;
     try {
       searchMsg = await message.sendReply(Lang.SEARCHING);
@@ -301,19 +352,15 @@ Module(
         Lang.NEED_SONG.format(helpPrefix(), "play")
       );
     }
-
     const url = youtubeUrlFrom(input);
     if (url) return await sendYoutubeAudio(message, url);
-
     let searchMsg;
     try {
       searchMsg = await message.sendReply(Lang.SEARCHING);
       const results = await searchYoutube(input, 1);
-
       if (!results || results.length === 0) {
         return await message.edit(Lang.NO_RESULTS, message.jid, searchMsg.key);
       }
-
       const video = results[0];
       await message.edit(Lang.DOWNLOADING.format(video.title), message.jid, searchMsg.key);
       await sendYoutubeAudio(message, video.url, { status: searchMsg });
@@ -360,7 +407,6 @@ async function sendVideoDetails(message, video) {
   let head = Lang.DETAILS.format(video.title, video.channel || Lang.NA, video.duration || Lang.NA, video.views || Lang.NA);
   if (video.uploadedAt) head += Lang.UPLOADED.format(video.uploadedAt);
   const caption = head + Lang.DETAILS_URL.format(video.url) + Lang.DETAILS_REPLY;
-
   let thumbnail;
   try {
     const response = await axios.get(
@@ -372,7 +418,6 @@ async function sendVideoDetails(message, video) {
     console.error("YTS thumbnail error:", error.message);
   }
   if (ui.enabled()) {
-    // the "Open on YouTube" button carries the link, so the body drops the URL line
     const body = head.trim();
     return await message.sendButtons({
       text: caption,
@@ -394,7 +439,6 @@ async function sendVideoDetails(message, video) {
 Module(
   {
     on: "text",
-    // a numbered reply continues a search command, so group access applies to it
     followUp: true,
   },
   async (message, match) => {
@@ -409,6 +453,18 @@ Module(
       return;
     }
     const repliedText = message.reply_message.message;
+    if (repliedText.includes("SIRIMATH AUDIO PLAYER")) {
+      const url = youtubeUrlFrom(repliedText);
+      if (!url) return;
+      if (selectedNumber === 1) {
+        await inChatQueue(message, "song-audio", () => sendYoutubeAudio(message, url));
+      } else if (selectedNumber === 2) {
+        await inChatQueue(message, "song-doc", () => sendYoutubeAudio(message, url, { asDocument: true, best: true }));
+      } else if (selectedNumber === 3) {
+        await inChatQueue(message, "song-voice", () => sendYoutubeAudio(message, url, { asVoice: true, best: true }));
+      }
+      return;
+    }
     if (
       hasAny(repliedText, Lang.SEARCH_HEADER, "YouTube Search Results") &&
       hasAny(repliedText, Lang.SONG_FOOTER, "to download audio")
@@ -416,11 +472,9 @@ Module(
       if (selectedNumber < 1 || selectedNumber > 10) {
         return await message.sendReply(Lang.PICK_1_10);
       }
-
       try {
         const video = await listedVideo(repliedText, selectedNumber);
         if (!video) return await message.sendReply(Lang.INVALID_SELECTION);
-
         const status = await message.sendReply(Lang.DOWNLOADING.format(video.title));
         await inChatQueue(message, "song", () => sendYoutubeAudio(message, video.url, { status }));
       } catch (error) {
@@ -434,7 +488,6 @@ Module(
       if (selectedNumber < 1 || selectedNumber > 10) {
         return await message.sendReply(Lang.PICK_1_10);
       }
-
       try {
         const video = await listedVideo(repliedText, selectedNumber);
         if (!video) return await message.sendReply(Lang.INVALID_SELECTION);
@@ -448,14 +501,10 @@ Module(
       (repliedText.includes("Reply with:") && repliedText.includes("* Audio"))
     ) {
       if (selectedNumber !== 1 && selectedNumber !== 2) {
-        return await message.sendReply(
-          Lang.PICK_1_2
-        );
+        return await message.sendReply(Lang.PICK_1_2);
       }
-
       const url = youtubeUrlFrom(repliedText.match(/\*[^*\n]+:\*\s*(https?:\/\/\S+)/m)?.[1]);
       if (!url) return;
-
       if (selectedNumber === 1) {
         await inChatQueue(message, "yts-audio", () => sendYoutubeAudio(message, url));
       } else {
@@ -469,20 +518,16 @@ Module(
       const videoId = lines
         .map((line) => line.trim().match(/^\(([\w-]{11})\)$/)?.[1])
         .find(Boolean);
-
       if (!videoId) {
         return await message.sendReply(Lang.NO_VIDEO_ID);
       }
-
       const url = watchUrl(videoId);
       if (!repliedText.match(/_\*([^*]+)\*_/)) return;
-
       const qualityLines = lines.filter((line) => line.match(/^\*\d+\./));
       const selectedLine = qualityLines[selectedNumber - 1];
       if (!selectedLine) {
         return await message.sendReply(Lang.INVALID_QUALITY);
       }
-
       if (hasAny(selectedLine, YT.AUDIO_ONLY, "Audio Only")) {
         await inChatQueue(message, "ytv-audio", () =>
           sendYoutubeAudio(message, url, { asDocument: true, best: true })
@@ -516,7 +561,6 @@ Module(
         Lang.ALREADY_SIGNED_IN.replaceAll("{p}", helpPrefix())
       );
     }
-    // return once the code is out: waiting for approval would hold the chat's queue
     await new Promise((codeSent) => {
       ytEngine
         .login(async ({ verification_url, user_code, expires_in }) => {
@@ -568,27 +612,22 @@ Module(
   },
   async (message, match) => {
     const url = spotifyUrlFrom(match[1] || message.reply_message?.text);
-
     if (!url) {
       return await message.sendReply(
         Lang.NEED_SPOTIFY.format(helpPrefix())
       );
     }
-
     let downloadMsg;
     try {
       downloadMsg = await message.sendReply(Lang.SPOTIFY_FETCHING);
       const spotifyInfo = await spotifyTrack(url);
       const { title, artist } = spotifyInfo;
-
       await message.edit(
         Lang.SPOTIFY_DOWNLOADING.format(title, artist),
         message.jid,
         downloadMsg.key
       );
-
       const results = await searchYoutube(`${title} ${artist}`, 1);
-
       if (!results || results.length === 0) {
         return await message.edit(
           Lang.NO_MATCH,
@@ -596,7 +635,6 @@ Module(
           downloadMsg.key
         );
       }
-
       await sendYoutubeAudio(message, results[0].url, {
         status: downloadMsg,
         meta: { title, artist, thumbnail: spotifyInfo?.thumbnail },
