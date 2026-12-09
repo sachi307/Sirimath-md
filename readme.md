@@ -1,6 +1,5 @@
 # Sirimath-MD
-
-> **Based on [Raganork-MD](https://github.com/souravkl11/raganork-md) by Sourav K.** This is a modified version (see [CHANGES.md](CHANGES.md)); it is not the official Raganork-MD.
+.
 
 A lightweight WhatsApp bot framework with multi-session support and extensive configuration options. Modified fork of Raganork-MD.
 
