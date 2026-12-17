@@ -1,4 +1,4 @@
-// 🎮 LEVEL SYSTEM - Only 1 Group
+// 🎮 LEVEL SYSTEM - Only 1 Group - ESM
 let xp = {};
 let level = {};
 const TARGET_GROUP = '120363413986060475@g.us';
@@ -14,14 +14,14 @@ let handler = async (m, { sock, command }) => {
   if (command === 'level') {
     if (chat !== TARGET_GROUP) return sock.sendMessage(chat, { text: `❌ Me group eke level system na ban! 😅` });
     if (!level[chat] || !level[chat][sender]) {
-      return sock.sendMessage(chat, { text: `❌ Oya thama level 1 ban!\nMsg karanna! 😎` });
+      return sock.sendMessage(chat, { text: `❌ Oya thama level 1 ban!\nGroup eke msg karanna! 😎` });
     }
     let lvl = level[chat][sender];
     let myxp = xp[chat][sender];
     let need = lvl * 100;
     let percent = Math.floor((myxp / need) * 100);
     await sock.sendMessage(chat, {
-      text: `🏆 *OYAAGE LEVEL* 🏆\n\n@${sender.split('@')[0]}\n\n⭐ Level: *${lvl}*\n🔥 XP: *${myxp} / ${need}*\n📊 *${percent}%* giya!`,
+      text: `🏆 *OYAAGE LEVEL* 🏆\n\n@${sender.split('@')[0]}\n\n⭐ Level: *${lvl}*\n🔥 XP: *${myxp} / ${need}*\n📊 *${percent}%* giya!\n\nThawa msg karoth level up! 🚀`,
       mentions: [sender]
     });
   }
@@ -29,12 +29,12 @@ let handler = async (m, { sock, command }) => {
   if (command === 'top') {
     if (chat !== TARGET_GROUP) return sock.sendMessage(chat, { text: `❌ Me group eke top na ban! 😅` });
     if (!level[chat] || Object.keys(level[chat]).length === 0) {
-      return sock.sendMessage(chat, { text: `❌ Thama kawruth na ban!` });
+      return sock.sendMessage(chat, { text: `❌ Thama kawruth na ban!\nGroup eke msg karanna! 😎` });
     }
     let list = `🏆 *TOP LEVEL* 🏆\n\n`;
-    const sorted = Object.entries(level[chat]).sort((a,b) => b[1] - a[1]);
+    const sorted = Object.entries(level[chat]).sort((a, b) => b[1] - a[1]);
     sorted.forEach(([user, lvl], i) => {
-      list += `${i+1}. @${user.split('@')[0]} - *Level ${lvl}* 🔥\n`;
+      list += `${i + 1}. @${user.split('@')[0]} - *Level ${lvl}* 🔥\n`;
     });
     await sock.sendMessage(chat, { text: list, mentions: sorted.map(s => s[0]) });
   }
@@ -44,7 +44,6 @@ handler.before = async (m) => {
   try {
     if (!m.isGroup) return;
     if (m.chat !== TARGET_GROUP) return;
-
     const chat = m.chat;
     const sender = m.sender;
     if (!xp[chat]) xp[chat] = {};
@@ -69,4 +68,4 @@ handler.command = ['level', 'top', 'gid'];
 handler.tags = ['game'];
 handler.help = ['level', 'top'];
 
-module.exports = handler;
+export default handler;
