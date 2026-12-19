@@ -1,71 +1,91 @@
-// 🎮 LEVEL SYSTEM - Only 1 Group - ESM
-let xp = {};
-let level = {};
-const TARGET_GROUP = '120363413986060475@g.us';
+const { cmd } = require('../command');
+const fs = require('fs');
+const path = require('path');
 
-let handler = async (m, { sock, command }) => {
-  const chat = m.chat;
-  const sender = m.sender;
+const DB_PATH = path.join(__dirname, '../data/level.json');
 
-  if (command === 'gid') {
-    return sock.sendMessage(chat, { text: `🆔 Group ID:\n${chat}` });
-  }
-
-  if (command === 'level') {
-    if (chat !== TARGET_GROUP) return sock.sendMessage(chat, { text: `❌ Me group eke level system na ban! 😅` });
-    if (!level[chat] || !level[chat][sender]) {
-      return sock.sendMessage(chat, { text: `❌ Oya thama level 1 ban!\nGroup eke msg karanna! 😎` });
+function loadDB() {
+    try {
+        if (!fs.existsSync(DB_PATH)) {
+            fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+            fs.writeFileSync(DB_PATH, JSON.stringify({}, null, 2));
+        }
+        return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    } catch (e) {
+        return {};
     }
-    let lvl = level[chat][sender];
-    let myxp = xp[chat][sender];
-    let need = lvl * 100;
-    let percent = Math.floor((myxp / need) * 100);
-    await sock.sendMessage(chat, {
-      text: `🏆 *OYAAGE LEVEL* 🏆\n\n@${sender.split('@')[0]}\n\n⭐ Level: *${lvl}*\n🔥 XP: *${myxp} / ${need}*\n📊 *${percent}%* giya!\n\nThawa msg karoth level up! 🚀`,
-      mentions: [sender]
-    });
-  }
+}
 
-  if (command === 'top') {
-    if (chat !== TARGET_GROUP) return sock.sendMessage(chat, { text: `❌ Me group eke top na ban! 😅` });
-    if (!level[chat] || Object.keys(level[chat]).length === 0) {
-      return sock.sendMessage(chat, { text: `❌ Thama kawruth na ban!\nGroup eke msg karanna! 😎` });
+function saveDB(db) {
+    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+}
+
+function getLevel(xp) {
+    return Math.floor(xp / 100) + 1;
+}
+
+// Harisama message ekata XP denna
+cmd({
+    pattern: "level",
+    desc: "Oyage level eka balanna",
+    category: "general",
+    filename: __filename
+}, async (conn, mek, m, { from, sender, reply }) => {
+    try {
+        const db = loadDB();
+        const userId = sender || m.sender;
+        if (!db[userId]) db[userId] = { xp: 0, name: m.pushName || 'User' };
+
+        const xp = db[userId].xp;
+        const lvl = getLevel(xp);
+
+        await conn.sendMessage(from, {
+            text: `*LEVEL SYSTEM* ⭐
+
+> 👤 User: ${db[userId].name}
+> 🎯 Level: ${lvl}
+> ✨ XP: ${xp} / ${(lvl * 100)}
+> 📈 Next level walata thawa ${lvl * 100 - xp} XP ona!`
+        }, { quoted: mek });
+    } catch (e) {
+        console.log(e);
+        reply("Level fail una ban! " + e.message);
     }
-    let list = `🏆 *TOP LEVEL* 🏆\n\n`;
-    const sorted = Object.entries(level[chat]).sort((a, b) => b[1] - a[1]);
-    sorted.forEach(([user, lvl], i) => {
-      list += `${i + 1}. @${user.split('@')[0]} - *Level ${lvl}* 🔥\n`;
-    });
-    await sock.sendMessage(chat, { text: list, mentions: sorted.map(s => s[0]) });
-  }
-};
+});
 
-handler.before = async (m) => {
-  try {
-    if (!m.isGroup) return;
-    if (m.chat !== TARGET_GROUP) return;
-    const chat = m.chat;
-    const sender = m.sender;
-    if (!xp[chat]) xp[chat] = {};
-    if (!level[chat]) level[chat] = {};
-    if (!xp[chat][sender]) xp[chat][sender] = 0;
-    if (!level[chat][sender]) level[chat][sender] = 1;
+cmd({
+    pattern: "leaderboard",
+    desc: "Top usersla balanna",
+    category: "general",
+    filename: __filename
+}, async (conn, mek, m, { from, reply }) => {
+    try {
+        const db = loadDB();
+        const sorted = Object.values(db).sort((a, b) => b.xp - a.xp).slice(0, 10);
+        if (!sorted.length) return reply("Thama kawruwath na ban! Chat karanna XP ganna!");
 
-    xp[chat][sender] += Math.floor(Math.random() * 3) + 1;
+        let txt = `*TOP 10 USERS* 🏆\n\n`;
+        sorted.forEach((u, i) => {
+            txt += `${i + 1}. ${u.name} - Lv ${getLevel(u.xp)} (${u.xp} XP)\n`;
+        });
 
-    let need = level[chat][sender] * 100;
-    if (xp[chat][sender] >= need) {
-      level[chat][sender]++;
-      await m.sock.sendMessage(chat, {
-        text: `🎉 *LEVEL UP!* @${sender.split('@')[0]} 😍🔥\n\nOya dan *Level ${level[chat][sender]}* ta giya!\n\nKawda oyawa pawanne? 😎`,
-        mentions: [sender]
-      });
+        await conn.sendMessage(from, { text: txt }, { quoted: mek });
+    } catch (e) {
+        reply("Leaderboard fail una ban! " + e.message);
     }
-  } catch (e) {}
-};
+});
 
-handler.command = ['level', 'top', 'gid'];
-handler.tags = ['game'];
-handler.help = ['level', 'top'];
-
-export default handler;
+// Auto XP - Harisama message ekata +5 XP
+cmd({
+    on: "body"
+}, async (conn, mek, m, { from, sender }) => {
+    try {
+        const userId = sender || m.sender;
+        if (!userId || userId.endsWith('@g.us')) return;
+        const db = loadDB();
+        if (!db[userId]) db[userId] = { xp: 0, name: m.pushName || 'User' };
+        db[userId].xp += 5;
+        db[userId].name = m.pushName || db[userId].name;
+        saveDB(db);
+    } catch (e) {}
+});
